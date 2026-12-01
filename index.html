@@ -1,0 +1,511 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>BrainCellShortage Milestones</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:#0b1120;color:#f5f7fb;font-family:Arial,sans-serif}
+main{max-width:1050px;margin:auto}
+header{text-align:center;padding:24px 5px}
+h1{font-size:clamp(27px,5vw,40px);margin:0 0 8px}
+.panel{background:#151f33;border:1px solid #2b3a55;border-radius:14px;padding:17px;margin:15px 0}
+.muted{color:#aab7cc;font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{background:#202d46;padding:15px;border-radius:12px;text-align:center}
+.stat strong{display:block;font-size:27px;margin-top:8px}
+button,input,select,textarea{font:inherit;border-radius:8px;padding:10px}
+button{background:#6c5ce7;color:white;border:0;cursor:pointer;font-weight:bold;margin:3px 0}
+button:hover{filter:brightness(1.12)}
+.secondary{background:#3a4963}
+.danger{background:#b83248}
+input,select,textarea{background:#0d1729;color:white;border:1px solid #40516e;width:100%;margin:5px 0 12px}
+textarea{min-height:85px}
+label{display:block;font-size:14px;color:#c5d0e2;margin-top:8px}
+.row,.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1}
+.tabs button{background:#3a4963}
+.tabs button.active{background:#6c5ce7}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #33415b}
+th{color:#aebbd0}
+.hidden{display:none!important}
+.status{display:inline-block;border-radius:20px;padding:6px 10px;background:#263650;font-size:12px}
+.ok{color:#77e0ad}.warn{color:#ffd27a}
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.day{min-height:52px;background:#202c45;color:white;text-align:left;padding:6px}
+.day.selected{outline:2px solid #a99dff}
+.day.today{border:1px solid #63d6a4}
+.dayhead{text-align:center;color:#aebbd0;padding:6px;font-size:12px}
+.message{padding:9px;border-bottom:1px solid #33415b;overflow-wrap:anywhere}
+.member-row{display:flex;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px solid #33415b}
+.milestone{background:#202d46;border-radius:12px;padding:13px;margin:9px 0}
+.progress{height:9px;background:#3a4963;border-radius:20px;overflow:hidden;margin-top:8px}
+.progress div{height:100%;background:#8c7bff}
+footer{text-align:center;color:#8290a8;font-size:12px;padding:20px}
+@media(max-width:600px){body{padding:9px}.stats{grid-template-columns:1fr}.panel{padding:13px}th,td{font-size:13px;padding:8px 4px}}
+</style>
+</head>
+<body>
+<header>
+<h1>🧠 BrainCellShortage Milestones</h1>
+<p class="muted">The official group chat leaderboard</p>
+<span class="status" id="syncStatus">Checking connection…</span>
+</header>
+
+<main>
+<section class="stats">
+ <div class="stat">Today's messages<strong id="todayTotal">0</strong></div>
+ <div class="stat">This week's messages<strong id="weekTotal">0</strong></div>
+ <div class="stat">This month's messages<strong id="monthTotal">0</strong></div>
+</section>
+
+<section class="panel">
+<h2>🔐 Publisher access</h2>
+<div id="loginArea">
+ <p class="muted">Log in to manage the leaderboard.</p>
+ <label>Password</label>
+ <input id="password" type="password" placeholder="Publisher password">
+ <button onclick="login()">Log in</button>
+</div>
+<div id="loggedInArea" class="hidden">
+ <p class="ok">Publisher mode enabled.</p>
+ <button class="secondary" onclick="logout()">Log out</button>
+</div>
+</section>
+
+<section id="publisherTools" class="hidden">
+<div class="panel">
+<h2>➕ Add a message</h2>
+<label>Member</label><select id="messageMember"></select>
+<label>Date</label><input type="date" id="messageDate">
+<label>Message text</label><textarea id="messageText" placeholder="Enter message"></textarea>
+<label><input type="checkbox" id="messageGif" style="width:auto"> This is a GIF</label>
+<button onclick="addMessage()">Add message</button>
+</div>
+
+<div class="panel">
+<h2>📥 Paste multiple messages</h2>
+<p class="muted">Choose one member and date. Each line counts as one message.</p>
+<label>Member</label><select id="pasteMember"></select>
+<label>Date</label><input type="date" id="pasteDate">
+<label>Messages, one per line</label><textarea id="pasteText" placeholder="Message one&#10;Message two"></textarea>
+<label><input type="checkbox" id="pasteGif" style="width:auto"> These are GIFs</label>
+<button onclick="pasteMessages()">Add all messages</button>
+</div>
+
+<div class="panel">
+<h2>✏️ Edit weekly totals</h2>
+<div id="bulkArea"></div>
+<button onclick="saveBulk()">Save weekly totals</button>
+</div>
+
+<div class="panel">
+<h2>👥 Manage members</h2>
+<label>New member name</label>
+<input id="newMember" placeholder="Member name">
+<button onclick="addMember()">Add member</button>
+<div id="memberList"></div>
+</div>
+
+<div class="panel">
+<h2>💾 Backup and restore</h2>
+<button onclick="exportData()">Export backup</button>
+<label>Import backup JSON</label>
+<input type="file" id="importFile" accept=".json,application/json">
+<button class="secondary" onclick="importData()">Import backup</button>
+</div>
+
+<div class="panel">
+<h2>⚠️ Reset scores</h2>
+<p class="muted">Resets weekly and monthly scores and recorded messages. Keeps the member list. This does not restore the original starting totals.</p>
+<button class="danger" onclick="resetAll()">Reset scores</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>🏆 Leaderboard</h2>
+<div class="tabs">
+<button id="dailyTab" class="active" onclick="showBoard('daily')">Daily</button>
+<button id="weeklyTab" onclick="showBoard('weekly')">Weekly</button>
+<button id="monthlyTab" onclick="showBoard('monthly')">Monthly</button>
+</div>
+<p class="muted" id="periodLabel"></p>
+<div style="overflow-x:auto">
+<table>
+<thead><tr><th>Place</th><th>Member</th><th>Role</th><th>Messages</th></tr></thead>
+<tbody id="leaderboard"></tbody>
+</table>
+</div>
+</section>
+
+<section class="panel">
+<h2>🏅 Message milestones</h2>
+<p class="muted">Achievements are based on recorded messages in the current calendar month.</p>
+<div id="milestones"></div>
+</section>
+
+<section class="panel">
+<h2>📈 Pace predictor</h2>
+<p class="muted">Estimates totals based on the current average daily pace.</p>
+<div class="row">
+<div class="stat">Weekly estimate<strong id="weekPrediction">0</strong></div>
+<div class="stat">Monthly estimate<strong id="monthPrediction">0</strong></div>
+<div class="stat">Days this month<strong id="daysThisMonth">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>📅 Message calendar</h2>
+<label>Choose month</label>
+<input type="month" id="calendarMonth" onchange="renderCalendar()">
+<div class="calendar" id="calendar"></div>
+<h3 id="selectedDateLabel">Select a date</h3>
+<div id="dayMessages"></div>
+</section>
+
+<section class="panel">
+<h2>👑 Permanent owners</h2>
+<p class="muted">Permanent owners are counted separately and do not take leaderboard places.</p>
+<div id="ownersList"></div>
+</section>
+
+<footer>BrainCellShortage Milestones · Live sync requires Firebase setup.</footer>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+"use strict";
+
+/* Paste your Firebase web app config here when your Firebase project is ready. */
+const firebaseConfig = {
+ apiKey:"PASTE_YOUR_API_KEY",
+ authDomain:"PASTE_YOUR_PROJECT.firebaseapp.com",
+ projectId:"PASTE_YOUR_PROJECT_ID",
+ storageBucket:"PASTE_YOUR_PROJECT.appspot.com",
+ messagingSenderId:"PASTE_YOUR_SENDER_ID",
+ appId:"PASTE_YOUR_APP_ID"
+};
+
+const PUBLISHER_PASSWORD="rizztimesotuff";
+const STORAGE_KEY="brainCellShortageMilestones_v1";
+const DOC="leaderboards/main";
+
+const seedMembers=[
+ ["yuvraj","Yuvraj Singh",64],
+ ["shiv","Shiv Vignesh",54],
+ ["aryan","Aryan Lokhande",39],
+ ["raghav","Raghav Ganesh",21],
+ ["viraaj","Viraaj Da Goober",17],
+ ["vivaan","Vivaan Pathem",8],
+ ["shaunak","Shaunak Datar",6],
+ ["john","John Kershaw (PEPPA BE EMOTING)",1],
+ ["ian","Ian Chon",0],
+ ["vihaan-k","Vihaan Kumar",0],
+ ["vihaan-s","Vihaan Sanghavi",0]
+];
+const seedOwners=[
+ ["adiv","Adiv Shah",72],
+ ["gauresh","Gauresh Goyal",49]
+];
+
+function dateKey(d){
+ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function monthKey(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");}
+function weekStart(d){
+ const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());
+ x.setDate(x.getDate()-x.getDay());
+ return x;
+}
+function weekKey(d){return dateKey(weekStart(d));}
+function daysInMonth(d){return new Date(d.getFullYear(),d.getMonth()+1,0).getDate();}
+function escapeHTML(s){
+ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function seedData(){
+ return {
+  version:1,
+  members:seedMembers.map(([id,name,n])=>({id,name,weeklyBase:n,monthlyBase:n})),
+  owners:seedOwners.map(([id,name,n])=>({id,name,weeklyBase:n,monthlyBase:n})),
+  events:[],
+  weekKey:weekKey(new Date()),
+  monthKey:monthKey(new Date())
+ };
+}
+let data,db=null,publisher=false,boardMode="daily",selectedDate=dateKey(new Date()),remoteReady=false,remoteTimer=null,applyingRemote=false;
+
+function init(){
+ try{
+  data=JSON.parse(localStorage.getItem(STORAGE_KEY))||seedData();
+  if(!Array.isArray(data.members)||!Array.isArray(data.events))data=seedData();
+  data.owners=data.owners||[];
+ }catch(e){data=seedData();}
+ ensurePeriods();
+ document.getElementById("messageDate").value=dateKey(new Date());
+ document.getElementById("pasteDate").value=dateKey(new Date());
+ document.getElementById("calendarMonth").value=monthKey(new Date());
+ document.getElementById("password").addEventListener("keydown",e=>{if(e.key==="Enter")login();});
+ saveLocal();
+ renderAll();
+ connectFirebase();
+}
+function ensurePeriods(){
+ const now=new Date(),wk=weekKey(now),mo=monthKey(now);
+ if(data.weekKey!==wk){
+  data.weekKey=wk;
+  [...data.members,...data.owners].forEach(p=>p.weeklyBase=0);
+ }
+ if(data.monthKey!==mo){
+  data.monthKey=mo;
+  [...data.members,...data.owners].forEach(p=>p.monthlyBase=0);
+ }
+}
+function saveLocal(){
+ try{localStorage.setItem(STORAGE_KEY,JSON.stringify(data));}catch(e){}
+}
+function setStatus(s,kind=""){
+ const el=document.getElementById("syncStatus");
+ el.textContent=s;el.className="status "+kind;
+}
+function firebaseConfigured(){
+ return firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith("PASTE_") &&
+ firebaseConfig.projectId && !firebaseConfig.projectId.startsWith("PASTE_");
+}
+async function connectFirebase(){
+ if(!firebaseConfigured()){setStatus("Local mode — Firebase not connected","warn");return;}
+ try{
+  if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
+  db=firebase.firestore();
+  const ref=db.doc(DOC);
+  const snap=await ref.get();
+  if(!snap.exists)await ref.set(data);
+  ref.onSnapshot(s=>{
+   if(!s.exists)return;
+   applyingRemote=true;
+   data=s.data();
+   ensurePeriods();
+   saveLocal();
+   renderAll();
+   applyingRemote=false;
+   remoteReady=true;
+   setStatus("Live sync connected","ok");
+  },e=>{console.error(e);setStatus("Firebase sync error","warn");});
+ }catch(e){console.error(e);setStatus("Firebase setup incomplete","warn");}
+}
+function save(){
+ saveLocal();
+ if(!db||!remoteReady||applyingRemote)return;
+ clearTimeout(remoteTimer);
+ remoteTimer=setTimeout(()=>db.doc(DOC).set(data).catch(e=>{
+  console.error(e);setStatus("Sync failed — check Firebase rules","warn");
+ }),350);
+}
+function allPeople(){return [...data.members,...data.owners];}
+function person(id){return allPeople().find(p=>p.id===id);}
+function events(id,filter){return data.events.filter(e=>e.personId===id&&filter(e));}
+function dayCount(id,d=dateKey(new Date())){return events(id,e=>e.date===d).length;}
+function weekCount(p){
+ const k=weekKey(new Date());
+ return (p.weeklyBase||0)+events(p.id,e=>weekKey(new Date(e.date+"T12:00:00"))===k).length;
+}
+function monthCount(p){
+ const k=monthKey(new Date());
+ return (p.monthlyBase||0)+events(p.id,e=>e.date.slice(0,7)===k).length;
+}
+function total(p,mode){
+ if(mode==="daily")return dayCount(p.id);
+ if(mode==="weekly")return weekCount(p);
+ return monthCount(p);
+}
+function sum(mode){return allPeople().reduce((n,p)=>n+total(p,mode),0);}
+function role(i){return i<2?"Owner":i<7?"Manager":"Member";}
+function renderAll(){
+ ensurePeriods();
+ refreshSelects();
+ renderStats();
+ renderBoard();
+ renderMilestones();
+ renderPredictor();
+ renderCalendar();
+ renderOwners();
+ if(publisher){renderBulk();renderMembers();}
+}
+function refreshSelects(){
+ const html=data.members.map(m=>`<option value="${escapeHTML(m.id)}">${escapeHTML(m.name)}</option>`).join("");
+ ["messageMember","pasteMember"].forEach(id=>{
+  const el=document.getElementById(id),old=el.value;
+  el.innerHTML=html;
+  if(data.members.some(m=>m.id===old))el.value=old;
+ });
+}
+function renderStats(){
+ document.getElementById("todayTotal").textContent=sum("daily");
+ document.getElementById("weekTotal").textContent=sum("weekly");
+ document.getElementById("monthTotal").textContent=sum("monthly");
+}
+function showBoard(mode){
+ boardMode=mode;
+ ["daily","weekly","monthly"].forEach(x=>document.getElementById(x+"Tab").classList.toggle("active",x===mode));
+ renderBoard();renderOwners();
+}
+function renderBoard(){
+ const now=new Date();
+ document.getElementById("periodLabel").textContent=
+ boardMode==="daily"?"Daily totals · "+now.toLocaleDateString():
+ boardMode==="weekly"?"Weekly totals · Sunday to Saturday · Starting "+weekStart(now).toLocaleDateString():
+ "Monthly totals · "+now.toLocaleString(undefined,{month:"long",year:"numeric"});
+ const sorted=data.members.map(m=>({...m,count:total(m,boardMode)}))
+ .sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
+ document.getElementById("leaderboard").innerHTML=sorted.map((m,i)=>`
+ <tr><td>${i+1}</td><td>${escapeHTML(m.name)}</td><td>${role(i)}</td><td><strong>${m.count}</strong></td></tr>
+ `).join("");
+}
+function renderMilestones(){
+ const levels=[100,250,500,1000,2500,5000,10000];
+ const sorted=[...data.members,...data.owners].sort((a,b)=>monthCount(b)-monthCount(a));
+ document.getElementById("milestones").innerHTML=sorted.map(p=>{
+  const count=monthCount(p);
+  const next=levels.find(x=>x>count)||null;
+  const reached=levels.filter(x=>x<=count);
+  const target=next||levels[levels.length-1];
+  const percent=next?Math.min(100,count/next*100):100;
+  return `<div class="milestone">
+   <strong>${escapeHTML(p.name)}</strong>
+   <div>${count.toLocaleString()} messages this month</div>
+   <div class="muted">${reached.length?("🏅 Reached: "+reached.map(x=>x.toLocaleString()).join(", ")):"No milestones reached yet"}</div>
+   <div class="progress"><div style="width:${percent}%"></div></div>
+   <div class="muted">${next?"Next milestone: "+next.toLocaleString():"All milestones reached!"}</div>
+  </div>`;
+ }).join("");
+}
+function renderPredictor(){
+ const now=new Date();
+ document.getElementById("weekPrediction").textContent=Math.round(sum("weekly")/(now.getDay()+1)*7);
+ document.getElementById("monthPrediction").textContent=Math.round(sum("monthly")/now.getDate()*daysInMonth(now));
+ document.getElementById("daysThisMonth").textContent=daysInMonth(now);
+}
+function addEvent(id,date,text,gif){
+ if(!person(id)||!date)return false;
+ text=text.trim();
+ if(!gif&&!text)return false;
+ if(!gif&&data.events.some(e=>e.personId===id&&e.date===date&&!e.isGif&&e.text.toLowerCase()===text.toLowerCase()))return false;
+ data.events.push({id:crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random()),personId:id,date,text,isGif:!!gif});
+ return true;
+}
+function addMessage(){
+ const id=document.getElementById("messageMember").value,date=document.getElementById("messageDate").value,text=document.getElementById("messageText").value,gif=document.getElementById("messageGif").checked;
+ if(!addEvent(id,date,text,gif)){alert("Enter a valid message or check GIF. Duplicate normal messages are filtered.");return;}
+ document.getElementById("messageText").value="";
+ document.getElementById("messageGif").checked=false;
+ save();renderAll();
+}
+function pasteMessages(){
+ const id=document.getElementById("pasteMember").value,date=document.getElementById("pasteDate").value,gif=document.getElementById("pasteGif").checked;
+ const lines=document.getElementById("pasteText").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ if(!date||!lines.length){alert("Choose a date and enter messages.");return;}
+ let added=0;
+ lines.forEach(line=>{if(addEvent(id,date,line,gif))added++;});
+ document.getElementById("pasteText").value="";
+ save();renderAll();alert("Added "+added+" messages.");
+}
+function renderBulk(){
+ document.getElementById("bulkArea").innerHTML=data.members.map(m=>`<label>${escapeHTML(m.name)}</label><input type="number" min="0" data-bulk="${escapeHTML(m.id)}" value="${weekCount(m)}">`).join("");
+}
+function saveBulk(){
+ document.querySelectorAll("[data-bulk]").forEach(el=>{
+  const p=person(el.dataset.bulk);
+  if(!p)return;
+  const recorded=events(p.id,e=>weekKey(new Date(e.date+"T12:00:00"))===weekKey(new Date())).length;
+  p.weeklyBase=Math.max(0,Number(el.value)||0)-recorded;
+ });
+ save();renderAll();alert("Weekly totals saved.");
+}
+function addMember(){
+ const name=document.getElementById("newMember").value.trim();
+ if(!name)return alert("Enter a name.");
+ if(allPeople().some(p=>p.name.toLowerCase()===name.toLowerCase()))return alert("Member already exists.");
+ data.members.push({id:"member-"+Date.now(),name,weeklyBase:0,monthlyBase:0});
+ document.getElementById("newMember").value="";
+ save();renderAll();
+}
+function removeMember(id){
+ if(!confirm("Remove this member and their recorded messages?"))return;
+ data.members=data.members.filter(m=>m.id!==id);
+ data.events=data.events.filter(e=>e.personId!==id);
+ save();renderAll();
+}
+function renderMembers(){
+ document.getElementById("memberList").innerHTML=data.members.map(m=>`<div class="member-row"><span>${escapeHTML(m.name)}</span><button class="danger" onclick="removeMember('${escapeHTML(m.id)}')">Remove</button></div>`).join("");
+}
+function resetAll(){
+ if(!confirm("Reset weekly and monthly scores and delete all recorded messages?"))return;
+ [...data.members,...data.owners].forEach(p=>{p.weeklyBase=0;p.monthlyBase=0;});
+ data.events=[];
+ save();renderAll();alert("Scores reset.");
+}
+function exportData(){
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="BrainCellShortage-backup.json";a.click();URL.revokeObjectURL(url);
+}
+function importData(){
+ const file=document.getElementById("importFile").files[0];
+ if(!file)return alert("Choose a backup first.");
+ const reader=new FileReader();
+ reader.onload=()=>{
+  try{
+   const incoming=JSON.parse(reader.result);
+   if(!Array.isArray(incoming.members)||!Array.isArray(incoming.events)||!Array.isArray(incoming.owners))throw Error();
+   if(!confirm("Replace current data with this backup?"))return;
+   data=incoming;save();renderAll();alert("Backup imported.");
+  }catch(e){alert("Invalid backup file.");}
+ };
+ reader.readAsText(file);
+}
+function renderOwners(){
+ document.getElementById("ownersList").innerHTML=data.owners.map(p=>`<div class="member-row"><span>${escapeHTML(p.name)}</span><strong>${total(p,boardMode)}</strong></div>`).join("");
+}
+function renderCalendar(){
+ const val=document.getElementById("calendarMonth").value;if(!val)return;
+ const [y,m]=val.split("-").map(Number),first=new Date(y,m-1,1),days=daysInMonth(first),offset=first.getDay();
+ let html=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(x=>`<div class="dayhead">${x}</div>`).join("");
+ for(let i=0;i<offset;i++)html+="<div></div>";
+ for(let d=1;d<=days;d++){
+  const key=dateKey(new Date(y,m-1,d)),count=data.events.filter(e=>e.date===key).length;
+  html+=`<button class="day ${key===selectedDate?"selected":""} ${key===dateKey(new Date())?"today":""}" onclick="selectDate('${key}')">${d}<small>${count} msg</small></button>`;
+ }
+ document.getElementById("calendar").innerHTML=html;renderDayMessages();
+}
+function selectDate(d){selectedDate=d;renderCalendar();}
+function renderDayMessages(){
+ document.getElementById("selectedDateLabel").textContent=new Date(selectedDate+"T12:00:00").toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric",year:"numeric"});
+ const list=data.events.filter(e=>e.date===selectedDate);
+ document.getElementById("dayMessages").innerHTML=list.length?list.map(e=>{
+  const p=person(e.personId);
+  return `<div class="message"><strong>${escapeHTML(p?p.name:"Unknown")}</strong>: ${e.isGif?"[GIF]":escapeHTML(e.text)}</div>`;
+ }).join(""):"<p class='muted'>No messages recorded for this date.</p>";
+}
+function login(){
+ if(document.getElementById("password").value!==PUBLISHER_PASSWORD)return alert("Incorrect password.");
+ publisher=true;
+ document.getElementById("loginArea").classList.add("hidden");
+ document.getElementById("loggedInArea").classList.remove("hidden");
+ document.getElementById("publisherTools").classList.remove("hidden");
+ document.getElementById("password").value="";
+ renderAll();
+}
+function logout(){
+ publisher=false;
+ document.getElementById("loginArea").classList.remove("hidden");
+ document.getElementById("loggedInArea").classList.add("hidden");
+ document.getElementById("publisherTools").classList.add("hidden");
+}
+document.addEventListener("DOMContentLoaded",init);
+</script>
+</body>
+</html>
