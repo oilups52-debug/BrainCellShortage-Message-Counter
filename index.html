@@ -1,12 +1,11 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BrainCellShortage</title>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box}
@@ -36,6 +35,12 @@ th{color:#aebce0}
 #status{color:#9eabc4;text-align:center}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}
 .tabs button{flex:1}
+.milestone-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.milestone-person{background:#0d1424;border:1px solid #293650;border-radius:10px;padding:13px}
+.milestone{display:inline-block;background:#293650;border-radius:20px;padding:5px 9px;margin:4px;font-size:12px}
+.milestone.earned{background:#315b48;color:#b9ffd4}
+.meme-image{display:block;max-width:100%;max-height:450px;margin:12px auto;border-radius:12px}
+.meme-caption{text-align:center;font-size:18px;font-weight:bold}
 </style>
 </head>
 <body>
@@ -60,6 +65,19 @@ th{color:#aebce0}
 </section>
 
 <section class="card">
+  <h2>🏅 Individual Message Milestones</h2>
+  <p class="muted small">Everyone has their own milestones. Earn them by reaching message totals!</p>
+  <div id="milestones" class="milestone-grid"></div>
+</section>
+
+<section class="card">
+  <h2>😂 Best Meme of the Day</h2>
+  <label>View date</label>
+  <input type="date" id="memeViewDate">
+  <div id="dailyMeme"></div>
+</section>
+
+<section class="card">
   <h2>📈 Pace Predictor</h2>
   <p class="muted">Projects a full-month total using the current month's pace.</p>
   <div id="pace"></div>
@@ -76,7 +94,7 @@ th{color:#aebce0}
   <div id="loginArea">
     <p class="muted">Only the publisher can edit the leaderboard.</p>
     <input id="email" type="email" placeholder="Publisher email">
-    <input id="password" type="password" placeholder="Firebase account password">
+    <input id="password" type="password" placeholder="Publisher password">
     <button onclick="login()">Log in</button>
   </div>
   <div id="loggedArea" class="hidden">
@@ -97,6 +115,19 @@ th{color:#aebce0}
     <textarea id="messages" rows="5" placeholder="Type or paste messages here"></textarea>
     <label><input type="checkbox" id="gifMode" style="width:auto"> These are GIF messages</label>
     <button onclick="addMessages()">Add messages</button>
+  </section>
+
+  <section class="card">
+    <h2>😂 Manage Best Meme of the Day</h2>
+    <p class="muted small">Add the winning meme for a selected date. Use an image URL that can be viewed publicly.</p>
+    <label>Meme date</label>
+    <input type="date" id="memeDate">
+    <label>Image URL</label>
+    <input type="url" id="memeUrl" placeholder="https://example.com/meme.jpg">
+    <label>Caption / meme title</label>
+    <input id="memeCaption" placeholder="Meme of the day!">
+    <button onclick="saveMeme()">Publish meme</button>
+    <button class="danger" onclick="removeMeme()">Remove meme for this date</button>
   </section>
 
   <section class="card">
@@ -131,25 +162,17 @@ th{color:#aebce0}
 <script>
 "use strict";
 
-// YOUR FIREBASE PROJECT
-const firebaseConfig = {
-  apiKey: "AIzaSyBUJeOuQ7qpVg_yrOUrvlUMeiWXuHWLXLM",
-  authDomain: "braincellshortage-10088.firebaseapp.com",
-  projectId: "braincellshortage-10088",
-  storageBucket: "braincellshortage-10088.firebasestorage.app",
-  messagingSenderId: "485023314670",
-  appId: "1:485023314670:web:bf36a8e04da909f6fcb9ff",
-  measurementId: "G-WMLH7N93NX"
-};
+// SUPABASE CONNECTION
+const SUPABASE_URL = "https://qkplodmguxrqbismdcxc.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_O_kVlnDD042OFHsk1r9fAQ_wjYlED9j";
 
-// ONLY THIS FIREBASE ACCOUNT CAN EDIT
-const PUBLISHER_UID = "1wFpHiO5HucDh2aNTBTSq0iRfP63";
-const DOC = "leaderboards/main";
+// ONLY THIS SUPABASE USER CAN EDIT
+const PUBLISHER_UID = "ad88bc76-539c-4fd4-b798-fb679c92a768";
 
-firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
-const db = firebase.firestore();
-const ref = db.doc(DOC);
+const sb = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
 
 const initialData = {
   members: [
@@ -171,23 +194,27 @@ const initialData = {
   ],
   events:[],
   weeklyBase:{},
-  monthlyBase:{}
+  monthlyBase:{},
+  memes:{}
 };
 
 let data = structuredClone(initialData);
 let currentUser = null;
 let boardMode = "all";
-let unsubscribe = null;
 let saving = false;
+let loading = false;
+let liveChannel = null;
+let pollTimer = null;
 
 const $ = id => document.getElementById(id);
 const today = () => {
-  const d=new Date();
+  const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 };
 const monthKey = date => date.slice(0,7);
+
 function weekKey(dateString){
-  const d=new Date(dateString+"T12:00:00");
+  const d = new Date(dateString+"T12:00:00");
   d.setDate(d.getDate()-d.getDay());
   return todayFromDate(d);
 }
@@ -195,10 +222,36 @@ function todayFromDate(d){
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 }
 function escapeHTML(s){
-  return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  return String(s).replace(/[&<>"']/g,c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
 }
+function isPublisher(){
+  return !!currentUser && currentUser.id === PUBLISHER_UID;
+}
+function requirePublisher(){
+  if(!isPublisher()){
+    alert("Publisher login required.");
+    return false;
+  }
+  return true;
+}
+function normalizeData(raw){
+  return {
+    ...structuredClone(initialData),
+    ...raw,
+    members:Array.isArray(raw.members)?raw.members:[],
+    owners:Array.isArray(raw.owners)?raw.owners:[],
+    events:Array.isArray(raw.events)?raw.events:[],
+    weeklyBase:raw.weeklyBase||{},
+    monthlyBase:raw.monthlyBase||{},
+    memes:raw.memes||{}
+  };
+}
+
 function total(p){
-  return (Number(p.starting)||0)+data.events.filter(e=>e.personId===p.id).length;
+  return (Number(p.starting)||0)+
+    data.events.filter(e=>e.personId===p.id).length;
 }
 function weekly(p){
   const key=weekKey(today());
@@ -210,159 +263,429 @@ function monthly(p){
   return (Number(data.monthlyBase?.[p.id]?.[key])||0)+
     data.events.filter(e=>e.personId===p.id&&monthKey(e.date)===key).length;
 }
-function allPeople(){return data.members||[];}
+function allPeople(){return data.members||[]}
 
 function render(){
   const people=allPeople();
   const getter=boardMode==="week"?weekly:boardMode==="month"?monthly:total;
   const sorted=[...people].sort((a,b)=>getter(b)-getter(a));
-  $("leaderboard").innerHTML=`<table><thead><tr><th>#</th><th>Name</th><th class="score">Messages</th></tr></thead><tbody>${
-    sorted.map((p,i)=>`<tr><td class="rank">${i+1}</td><td>${escapeHTML(p.name)}</td><td class="score">${getter(p)}</td></tr>`).join("")
-  }</tbody></table>`;
-  $("period").textContent=boardMode==="week"?"Sunday through Saturday":boardMode==="month"?"Current calendar month":"All recorded messages";
-  $("owners").innerHTML=(data.owners||[]).map((p,i)=>`<p class="podium">${i===0?"👑":"⭐"} ${escapeHTML(p.name)} — ${total(p)} messages</p>`).join("");
-  const now=new Date(), days=now.getDate(), daysInMonth=new Date(now.getFullYear(),now.getMonth()+1,0).getDate();
+
+  $("leaderboard").innerHTML=`<table>
+    <thead><tr><th>#</th><th>Name</th><th class="score">Messages</th></tr></thead>
+    <tbody>${sorted.map((p,i)=>`
+      <tr>
+        <td class="rank">${i+1}</td>
+        <td>${escapeHTML(p.name)}</td>
+        <td class="score">${getter(p)}</td>
+      </tr>`).join("")}
+    </tbody></table>`;
+
+  $("period").textContent=boardMode==="week"
+    ?"Sunday through Saturday"
+    :boardMode==="month"?"Current calendar month":"All recorded messages";
+
+  $("owners").innerHTML=(data.owners||[]).map((p,i)=>
+    `<p class="podium">${i===0?"👑":"⭐"} ${escapeHTML(p.name)} — ${total(p)} messages</p>`
+  ).join("");
+
+  renderMilestones();
+  renderMeme();
+
+  const now=new Date();
+  const days=now.getDate();
+  const daysInMonth=new Date(now.getFullYear(),now.getMonth()+1,0).getDate();
   const monthCount=people.reduce((sum,p)=>sum+monthly(p),0);
-  $("pace").innerHTML=`<p><b>${monthCount}</b> messages so far this month</p><p>Projected month total: <b>${days?Math.round(monthCount/days*daysInMonth):0}</b></p><p class="muted small">Based on the current month's average per day.</p>`;
+
+  $("pace").innerHTML=`
+    <p><b>${monthCount}</b> messages so far this month</p>
+    <p>Projected month total: <b>${days?Math.round(monthCount/days*daysInMonth):0}</b></p>
+    <p class="muted small">Based on the current month's average per day.</p>`;
+
   renderCalendar();
-  if(currentUser){
-    $("person").innerHTML=people.map(p=>`<option value="${p.id}">${escapeHTML(p.name)}</option>`).join("");
-    $("memberList").innerHTML=people.map(p=>`<p>${escapeHTML(p.name)} <button class="danger small" onclick="removeMember('${p.id}')">Remove</button></p>`).join("");
-    $("weeklyEditor").innerHTML=people.map(p=>`<label>${escapeHTML(p.name)}</label><input type="number" min="0" id="week-${p.id}" value="${weekly(p)}">`).join("");
+
+  if(isPublisher()){
+    $("person").innerHTML=people.map(p=>
+      `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)}</option>`
+    ).join("");
+
+    $("memberList").innerHTML=people.map(p=>
+      `<p>${escapeHTML(p.name)}
+      <button class="danger small" onclick="removeMember('${escapeHTML(p.id)}')">Remove</button></p>`
+    ).join("");
+
+    $("weeklyEditor").innerHTML=people.map(p=>
+      `<label>${escapeHTML(p.name)}</label>
+      <input type="number" min="0" id="week-${escapeHTML(p.id)}" value="${weekly(p)}">`
+    ).join("");
   }
 }
+
+function renderMilestones(){
+  const milestones=[100,250,500,1000,2500,5000,10000];
+  $("milestones").innerHTML=allPeople().map(p=>{
+    const count=total(p);
+    const earned=milestones.filter(m=>count>=m);
+    const next=milestones.find(m=>count<m);
+    return `<div class="milestone-person">
+      <b>${escapeHTML(p.name)}</b>
+      <p>${count.toLocaleString()} messages</p>
+      <div>${milestones.map(m=>
+        `<span class="milestone ${count>=m?"earned":""}">
+          ${count>=m?"🏆":"🔒"} ${m.toLocaleString()}
+        </span>`
+      ).join("")}</div>
+      <p class="muted small">${
+        next?`${(next-count).toLocaleString()} more to reach ${next.toLocaleString()}`
+        :"🎉 All milestones reached!"
+      }</p>
+    </div>`;
+  }).join("")||'<p class="muted">No members yet.</p>';
+}
+
+function renderMeme(){
+  const date=$("memeViewDate").value||today();
+  const meme=data.memes?.[date];
+
+  if(!meme){
+    $("dailyMeme").innerHTML='<p class="muted">No Best Meme of the Day has been posted for this date yet.</p>';
+    return;
+  }
+
+  const safeUrl=validImageUrl(meme.url);
+  $("dailyMeme").innerHTML=`
+    ${safeUrl?`<img class="meme-image" src="${escapeHTML(safeUrl)}" alt="Best meme of the day" referrerpolicy="no-referrer">`:
+      '<p class="muted">The saved image URL is invalid.</p>'}
+    <p class="meme-caption">${escapeHTML(meme.caption||"Best Meme of the Day!")}</p>
+    <p class="muted small" style="text-align:center">${escapeHTML(date)}</p>`;
+}
+
+function validImageUrl(value){
+  try{
+    const u=new URL(value);
+    return u.protocol==="https:"||u.protocol==="http:"?u.href:null;
+  }catch{return null}
+}
+
 function showBoard(mode){boardMode=mode;render()}
+
 function renderCalendar(){
   const value=$("calendarMonth").value||today().slice(0,7);
   const events=data.events.filter(e=>monthKey(e.date)===value);
   const grouped={};
   events.forEach(e=>grouped[e.date]=(grouped[e.date]||0)+1);
-  $("calendar").innerHTML=Object.keys(grouped).sort().map(date=>`<p>📅 ${date}: <b>${grouped[date]}</b> messages</p>`).join("")||'<p class="muted">No recorded messages for this month.</p>';
+
+  $("calendar").innerHTML=Object.keys(grouped).sort().map(date=>
+    `<p>📅 ${escapeHTML(date)}: <b>${grouped[date]}</b> messages</p>`
+  ).join("")||'<p class="muted">No recorded messages for this month.</p>';
 }
+
 $("calendarMonth").value=today().slice(0,7);
 $("calendarMonth").addEventListener("change",renderCalendar);
 $("messageDate").value=today();
+$("memeDate").value=today();
+$("memeViewDate").value=today();
+$("memeViewDate").addEventListener("change",renderMeme);
 
 function setStatus(message){$("status").textContent=message}
+
 function setAdmin(){
-  const allowed=!!currentUser&&currentUser.uid===PUBLISHER_UID;
+  const allowed=isPublisher();
   $("admin").classList.toggle("hidden",!allowed);
   $("loginArea").classList.toggle("hidden",allowed);
   $("loggedArea").classList.toggle("hidden",!allowed);
   render();
 }
+
 async function login(){
-  const email=$("email").value.trim(), password=$("password").value;
-  if(!email||!password){$("authMessage").textContent="Enter your publisher email and password.";return}
-  try{
-    await auth.signInWithEmailAndPassword(email,password);
-    $("authMessage").textContent="";
-  }catch(e){$("authMessage").textContent="Login failed: "+e.message}
-}
-async function logout(){await auth.signOut()}
-auth.onAuthStateChanged(async user=>{
-  currentUser=user;
-  if(user&&user.uid!==PUBLISHER_UID){
-    await auth.signOut();
-    currentUser=null;
-    $("authMessage").textContent="This account is not allowed to edit.";
+  const email=$("email").value.trim();
+  const password=$("password").value;
+
+  if(!email||!password){
+    $("authMessage").textContent="Enter your publisher email and password.";
+    return;
   }
+
+  try{
+    const {error}=await sb.auth.signInWithPassword({email,password});
+    if(error)throw error;
+    $("authMessage").textContent="";
+  }catch(e){
+    $("authMessage").textContent="Login failed: "+e.message;
+  }
+}
+
+async function logout(){
+  await sb.auth.signOut();
+  $("password").value="";
+}
+
+async function handleSession(session){
+  const user=session?.user||null;
+
+  if(user&&user.id!==PUBLISHER_UID){
+    currentUser=null;
+    setAdmin();
+    $("authMessage").textContent="This account is not allowed to edit.";
+    await sb.auth.signOut();
+    return;
+  }
+
+  currentUser=user;
   setAdmin();
-  connectDatabase();
-});
-function connectDatabase(){
-  if(unsubscribe)unsubscribe();
-  setStatus("Connecting to live leaderboard...");
-  unsubscribe=ref.onSnapshot(async snap=>{
-    if(snap.exists){
-      data=snap.data();
-      setStatus("🟢 Live updates connected");
+  await loadData();
+
+  if(isPublisher()){
+    $("authMessage").textContent="";
+  }
+}
+
+async function loadData(){
+  if(loading||saving)return;
+  loading=true;
+
+  try{
+    const {data:row,error}=await sb
+      .from("leaderboard_state")
+      .select("data")
+      .eq("id","main")
+      .maybeSingle();
+
+    if(error)throw error;
+
+    if(row){
+      data=normalizeData(row.data);
+      setStatus("🟢 Live leaderboard connected");
       render();
-    }else if(currentUser&&currentUser.uid===PUBLISHER_UID){
-      try{
-        await ref.set(data);
-        setStatus("🟢 New leaderboard created");
-      }catch(e){setStatus("Database error: "+e.message)}
+    }else if(isPublisher()){
+      data=structuredClone(initialData);
+      await save();
+      setStatus("🟢 New leaderboard created");
     }else{
-      setStatus("Waiting for the publisher to set up the leaderboard.");
+      setStatus("Waiting for the publisher to create the leaderboard.");
     }
-  },err=>{
-    setStatus("Database connection error: "+err.message);
-  });
+  }catch(e){
+    setStatus("Database error: "+e.message);
+  }finally{
+    loading=false;
+  }
 }
+
 async function save(){
-  if(!currentUser||currentUser.uid!==PUBLISHER_UID)return alert("Publisher login required.");
-  if(saving)return;
+  if(!requirePublisher())return false;
+  if(saving)return false;
+
   saving=true;
-  try{await ref.set(data);setStatus("🟢 Saved — live updates connected")}
-  catch(e){alert("Could not save: "+e.message)}
-  finally{saving=false}
+  try{
+    const {error}=await sb
+      .from("leaderboard_state")
+      .upsert({
+        id:"main",
+        data:data,
+        updated_at:new Date().toISOString()
+      },{onConflict:"id"});
+
+    if(error)throw error;
+    setStatus("🟢 Saved — live updates connected");
+    return true;
+  }catch(e){
+    alert("Could not save: "+e.message);
+    setStatus("Save error: "+e.message);
+    return false;
+  }finally{
+    saving=false;
+  }
 }
+
 async function addMessages(){
+  if(!requirePublisher())return;
+
   const personId=$("person").value;
   const date=$("messageDate").value;
   const lines=$("messages").value.split("\n").map(s=>s.trim()).filter(Boolean);
-  if(!personId||!date||!lines.length)return alert("Choose a member, date, and enter messages.");
+
+  if(!personId||!date||!lines.length)
+    return alert("Choose a member, date, and enter messages.");
+
   const isGif=$("gifMode").checked;
   lines.forEach(text=>{
-    data.events.push({id:crypto.randomUUID(),personId,date,text,isGif});
+    data.events.push({
+      id:crypto.randomUUID(),
+      personId,date,text,isGif
+    });
   });
-  $("messages").value="";
-  await save();
-  render();
+
+  if(await save()){
+    $("messages").value="";
+    render();
+  }
 }
+
+async function saveMeme(){
+  if(!requirePublisher())return;
+
+  const date=$("memeDate").value;
+  const url=validImageUrl($("memeUrl").value.trim());
+  const caption=$("memeCaption").value.trim();
+
+  if(!date||!url)return alert("Enter a date and a valid image URL.");
+
+  data.memes=data.memes||{};
+  data.memes[date]={url,caption};
+
+  if(await save()){
+    $("memeViewDate").value=date;
+    render();
+    alert("Best Meme of the Day published!");
+  }
+}
+
+async function removeMeme(){
+  if(!requirePublisher())return;
+
+  const date=$("memeDate").value;
+  if(!date||!data.memes?.[date])return alert("There is no meme saved for that date.");
+  if(!confirm("Remove the Best Meme of the Day for "+date+"?"))return;
+
+  delete data.memes[date];
+  if(await save())render();
+}
+
 async function addMember(){
+  if(!requirePublisher())return;
+
   const name=$("newMember").value.trim();
   if(!name)return;
-  if(data.members.some(p=>p.name.toLowerCase()===name.toLowerCase()))return alert("That member already exists.");
+
+  if(data.members.some(p=>p.name.toLowerCase()===name.toLowerCase()))
+    return alert("That member already exists.");
+
   data.members.push({id:crypto.randomUUID(),name,starting:0});
-  $("newMember").value="";
-  await save();render();
+  if(await save()){
+    $("newMember").value="";
+    render();
+  }
 }
+
 async function removeMember(id){
+  if(!requirePublisher())return;
+
   const p=data.members.find(x=>x.id===id);
   if(!p||!confirm(`Remove ${p.name} and their recorded messages?`))return;
+
   data.members=data.members.filter(x=>x.id!==id);
   data.events=data.events.filter(e=>e.personId!==id);
-  delete data.weeklyBase[id];delete data.monthlyBase[id];
-  await save();render();
+  delete data.weeklyBase[id];
+  delete data.monthlyBase[id];
+
+  if(await save())render();
 }
+
 async function saveWeekly(){
+  if(!requirePublisher())return;
+
   const key=weekKey(today());
   data.weeklyBase=data.weeklyBase||{};
+
   data.members.forEach(p=>{
-    const desired=Math.max(0,Number($("week-"+p.id).value)||0);
-    const eventCount=data.events.filter(e=>e.personId===p.id&&weekKey(e.date)===key).length;
+    const field=$("week-"+p.id);
+    const desired=Math.max(0,Number(field?.value)||0);
+    const eventCount=data.events.filter(
+      e=>e.personId===p.id&&weekKey(e.date)===key
+    ).length;
+
     data.weeklyBase[p.id]=data.weeklyBase[p.id]||{};
     data.weeklyBase[p.id][key]=Math.max(0,desired-eventCount);
   });
-  await save();render();
+
+  if(await save())render();
 }
+
 async function resetScores(){
-  if(!confirm("Are you sure? This will permanently reset all scores and recorded messages."))return;
+  if(!requirePublisher())return;
+
+  if(!confirm("Are you sure? This will permanently reset all scores and recorded messages."))
+    return;
+
   data.events=[];
   data.members.forEach(p=>p.starting=0);
   data.owners.forEach(p=>p.starting=0);
-  data.weeklyBase={};data.monthlyBase={};
-  await save();render();
+  data.weeklyBase={};
+  data.monthlyBase={};
+
+  if(await save())render();
 }
+
 function exportData(){
+  if(!requirePublisher())return;
+
   const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
   const url=URL.createObjectURL(blob);
-  const a=document.createElement("a");a.href=url;a.download="braincellshortage-backup.json";a.click();
+  const a=document.createElement("a");
+  a.href=url;
+  a.download="braincellshortage-backup.json";
+  a.click();
   URL.revokeObjectURL(url);
 }
+
 async function importData(){
+  if(!requirePublisher())return;
+
   const file=$("importFile").files[0];
   if(!file)return alert("Choose a backup file first.");
+
   try{
     const imported=JSON.parse(await file.text());
-    if(!Array.isArray(imported.members)||!Array.isArray(imported.events))throw new Error("Invalid backup file");
+
+    if(!Array.isArray(imported.members)||!Array.isArray(imported.events))
+      throw new Error("Invalid backup file");
+
     if(!confirm("Replace the current leaderboard with this backup?"))return;
-    data=imported;await save();render();
-  }catch(e){alert("Import failed: "+e.message)}
+
+    data=normalizeData(imported);
+    if(await save())render();
+  }catch(e){
+    alert("Import failed: "+e.message);
+  }
 }
+
+// Live database updates
+function connectLiveUpdates(){
+  if(liveChannel)return;
+
+  liveChannel=sb.channel("leaderboard-live")
+    .on("postgres_changes",{
+      event:"*",
+      schema:"public",
+      table:"leaderboard_state"
+    },payload=>{
+      if(payload.new?.data&&!saving){
+        data=normalizeData(payload.new.data);
+        render();
+        setStatus("🟢 Live update received");
+      }
+    })
+    .subscribe();
+
+  // Backup refresh in case Realtime is not enabled for the table.
+  pollTimer=setInterval(()=>loadData(),8000);
+}
+
+async function startApp(){
+  setStatus("Connecting to Supabase...");
+
+  const {data:{session},error}=await sb.auth.getSession();
+  if(error)setStatus("Authentication error: "+error.message);
+
+  await handleSession(session);
+  connectLiveUpdates();
+
+  sb.auth.onAuthStateChange((_event,newSession)=>{
+    setTimeout(()=>handleSession(newSession),0);
+  });
+}
+
 render();
+startApp();
 </script>
 </body>
 </html>
